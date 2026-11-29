@@ -106,6 +106,7 @@ test("Issue は labels と blockedBy を取り込む", () => {
             },
           ],
         },
+        closedByPullRequestsReferences: { nodes: [] },
       },
       fieldValues: {
         nodes: [
@@ -992,4 +993,57 @@ test("buildGhArgs は空文字列のスカラー変数をスキップする", ()
     "-F",
     "owner=tomoasleep",
   ])
+})
+
+function issueNodeWithPullRequests(states: string[]) {
+  return {
+    id: "PVTI_pr",
+    databaseId: 300,
+    content: {
+      __typename: "Issue" as const,
+      id: "I_41",
+      number: 41,
+      title: "Rework",
+      body: "",
+      state: "OPEN",
+      url: "https://github.com/tomoasleep/fairy/issues/41",
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-02T00:00:00Z",
+      repository: { nameWithOwner: "tomoasleep/fairy" },
+      labels: { nodes: [] },
+      blockedBy: { nodes: [] },
+      closedByPullRequestsReferences: { nodes: states.map((state) => ({ state })) },
+    },
+    fieldValues: { nodes: [{ field: { name: "Status" }, name: "Implement" }] },
+  }
+}
+
+test("Issue を閉じる open PR があれば hasOpenPullRequest を true にする", () => {
+  const normalized = normalizeProjectItem(
+    issueNodeWithPullRequests(["MERGED", "OPEN"]),
+    "https://github.com/users/tomoasleep/projects/4",
+  )
+
+  expect(normalized.hasOpenPullRequest).toBeTrue()
+})
+
+test("Issue を閉じる PR が merged か closed だけなら hasOpenPullRequest を false にする", () => {
+  const normalized = normalizeProjectItem(
+    issueNodeWithPullRequests(["MERGED", "CLOSED"]),
+    "https://github.com/users/tomoasleep/projects/4",
+  )
+
+  expect(normalized.hasOpenPullRequest).toBeFalse()
+})
+
+test("項目の取得クエリはすべて Issue を閉じる PR の state を取得する", async () => {
+  const runner = recordRunner(() => itemsResponse([]))
+  const client = new GitHubProjectClient(makeConfig(), runner.run)
+
+  await client.fetchCandidateIssues()
+
+  const query = runner.calls.at(-1)?.query ?? ""
+  expect(
+    query.match(/closedByPullRequestsReferences\(first:\d+\)\{nodes\{state\}\}/g),
+  ).toHaveLength(2)
 })

@@ -75,6 +75,7 @@ type ProjectItemNode = {
             repository: { nameWithOwner: string }
           }>
         }
+        closedByPullRequestsReferences: { nodes: Array<{ state: string }> }
       }
     | null
   fieldValues: {
@@ -153,6 +154,7 @@ const PROJECT_ITEMS_QUERY = `query($owner:String!,$number:Int!,$after:String,$fi
                 repository{nameWithOwner}
                 labels(first:50){nodes{name}}
                 blockedBy(first:50){nodes{id number title state repository{nameWithOwner}}}
+                closedByPullRequestsReferences(first:10){nodes{state}}
               }
             }
             fieldValues(first:20){
@@ -202,6 +204,7 @@ const PROJECT_ITEMS_QUERY = `query($owner:String!,$number:Int!,$after:String,$fi
                 repository{nameWithOwner}
                 labels(first:50){nodes{name}}
                 blockedBy(first:50){nodes{id number title state repository{nameWithOwner}}}
+                closedByPullRequestsReferences(first:10){nodes{state}}
               }
             }
             fieldValues(first:20){
@@ -330,6 +333,7 @@ const ITEMS_BY_IDS_QUERY = `query($ids:[ID!]!){
           repository{nameWithOwner}
           labels(first:50){nodes{name}}
           blockedBy(first:50){nodes{id number title state repository{nameWithOwner}}}
+          closedByPullRequestsReferences(first:10){nodes{state}}
         }
       }
       fieldValues(first:20){
@@ -670,6 +674,9 @@ export function normalizeProjectItem(node: ProjectItemNode, projectUrl: string):
       createdAt: issue.createdAt,
       updatedAt: issue.updatedAt,
       issueNodeId: issue.id,
+      hasOpenPullRequest: issue.closedByPullRequestsReferences.nodes.some(
+        (pullRequest) => pullRequest.state === "OPEN",
+      ),
     }
   }
 

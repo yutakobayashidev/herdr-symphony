@@ -48,6 +48,12 @@ export function sortIssues(issues: Issue[]): Issue[] {
       return ap - bp
     }
 
+    const apr = a.hasOpenPullRequest ? 0 : 1
+    const bpr = b.hasOpenPullRequest ? 0 : 1
+    if (apr !== bpr) {
+      return apr - bpr
+    }
+
     const at = a.createdAt ? Date.parse(a.createdAt) : Number.MAX_SAFE_INTEGER
     const bt = b.createdAt ? Date.parse(b.createdAt) : Number.MAX_SAFE_INTEGER
     if (at !== bt) {
