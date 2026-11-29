@@ -20,6 +20,7 @@ export type Issue = {
   updatedAt: string | null
   issueNodeId?: string | null
   scheduledAt?: string | null
+  hasOpenPullRequest?: boolean
 }
 
 export type WorkflowDefinition = {
