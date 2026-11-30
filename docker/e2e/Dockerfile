@@ -8,7 +8,7 @@ COPY docker/e2e/agmsg-scripts/ /opt/agmsg/scripts/
 RUN chmod -R +x /opt/agmsg/scripts && chmod -R a+w /opt/agmsg
 ENV AGMSG_SCRIPTS_DIR=/opt/agmsg/scripts
 
-RUN useradd -m -s /bin/bash agent
+RUN useradd -m -s /bin/bash agent && install -d -o agent -g agent /workspace
 
 USER agent
 ENV HOME=/home/agent
@@ -65,3 +65,7 @@ ENV PATH="/home/agent/.opencode/bin:${PATH}"
 RUN ln -sf /workspace/bin/herdr-symphony /home/agent/.local/bin/herdr-symphony
 
 WORKDIR /workspace
+COPY --chown=agent:agent package.json bun.lock ./
+RUN bun install --frozen-lockfile --ignore-scripts --no-progress
+COPY --chown=agent:agent bin/ ./bin/
+COPY --chown=agent:agent src/ ./src/

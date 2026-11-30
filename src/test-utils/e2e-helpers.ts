@@ -1,4 +1,4 @@
-import { afterEach } from "bun:test"
+import { afterEach, beforeAll } from "bun:test"
 import { spawn } from "node:child_process"
 import { chmod, mkdtemp, rm } from "node:fs/promises"
 import { join } from "node:path"
@@ -14,7 +14,8 @@ export function stripHerdrEnv(src: NodeJS.ProcessEnv): Record<string, string> {
   return env
 }
 
-export function createSessionManager() {
+export function createSessionManager(options: HerdrIsolationOptions = {}) {
+  beforeAll(() => prepareE2EImage(options), 310_000)
   const sessions: Session[] = []
   afterEach(() => {
     for (const session of sessions.splice(0)) {
@@ -195,9 +196,6 @@ export const OPENCODE_V2_IMAGE = "herdr-e2e-opencode-v2:latest"
 const imagesReady = new Map<string, Promise<void>>()
 
 async function ensureE2EImage(image: string, buildArgs: string[] = []): Promise<void> {
-  const result = await runDocker(["image", "inspect", image])
-  if (result.exitCode === 0) return
-
   const build = await runDocker(
     ["build", ...buildArgs, "-f", "docker/e2e/Dockerfile", "-t", image, process.cwd()],
     300_000,
@@ -210,17 +208,22 @@ export type HerdrIsolationOptions = {
   buildArgs?: string[]
 }
 
-export async function createHerdrIsolation(
-  prefix: string,
-  options: HerdrIsolationOptions = {},
-): Promise<HerdrIsolation> {
+function prepareE2EImage(options: HerdrIsolationOptions): Promise<void> {
   const image = options.image ?? "herdr-e2e:latest"
   let ready = imagesReady.get(image)
   if (!ready) {
     ready = ensureE2EImage(image, options.buildArgs)
     imagesReady.set(image, ready)
   }
-  await ready
+  return ready
+}
+
+export async function createHerdrIsolation(
+  prefix: string,
+  options: HerdrIsolationOptions = {},
+): Promise<HerdrIsolation> {
+  await prepareE2EImage(options)
+  const image = options.image ?? "herdr-e2e:latest"
 
   const shortId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
   const containerName = `herdr-e2e-${prefix}-${shortId}`
@@ -235,8 +238,6 @@ export async function createHerdrIsolation(
     "--name",
     containerName,
     "--add-host=host.docker.internal:host-gateway",
-    "-v",
-    `${projectRoot}:/workspace`,
     "-v",
     `${sharedDir}:/tmp/shared`,
     "-e",

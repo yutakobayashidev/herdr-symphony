@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises"
+import { chmod, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { z } from "zod"
 import type { AgentReportStatus } from "../agmsg/agmsg-message"
@@ -75,6 +75,7 @@ export async function writeScenarioConfig(
   const hostPath = join(sharedDir, filename)
   const containerPath = join("/tmp/shared", filename)
   await writeFile(hostPath, `${JSON.stringify(config)}\n`)
+  await chmod(hostPath, 0o644)
   return { hostPath, containerPath }
 }
 

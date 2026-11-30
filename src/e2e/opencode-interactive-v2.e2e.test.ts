@@ -2,14 +2,17 @@ import { expect, test } from "bun:test"
 import { createSessionManager, OPENCODE_V2_IMAGE } from "../test-utils/e2e-helpers"
 import { runOpencodeInteractiveE2E } from "./opencode-interactive-shared"
 
-const { register } = createSessionManager()
+const imageOptions = {
+  image: OPENCODE_V2_IMAGE,
+  buildArgs: ["--build-arg", "OPENCODE_VERSION=v2.2.5"],
+}
+const { register } = createSessionManager(imageOptions)
 
 test("e2e: opencode interactive (v2) — report file で完了報告する", async () => {
   const agentScreen = await runOpencodeInteractiveE2E(
     {
       prefix: "e2e-opencode-interactive-v2",
-      image: OPENCODE_V2_IMAGE,
-      buildArgs: ["--build-arg", "OPENCODE_VERSION=v2.2.5"],
+      ...imageOptions,
       capture: "paneRead",
     },
     register,
