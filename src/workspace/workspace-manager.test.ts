@@ -48,6 +48,24 @@ describe("buildWorktreePlan", () => {
   })
 })
 
+function makeGhqIssue() {
+  return {
+    id: "1",
+    identifier: "ABC/123",
+    title: "task",
+    description: null,
+    priority: 1,
+    state: "Backlog",
+    repository: "tomoasleep/fairy",
+    fields: { Worktree: "feature/abc-123" },
+    url: null,
+    labels: [],
+    blockedBy: [],
+    createdAt: null,
+    updatedAt: null,
+  }
+}
+
 describe("ensureWorkspace", () => {
   describe("git provider", () => {
     test("既存 worktree があれば再利用する", async () => {
@@ -563,6 +581,64 @@ describe("ensureWorkspace", () => {
       await expect(
         ensureWorkspace(issue, makeWorkspaceConfig({ provider: "gwq" }), { runCommand }),
       ).rejects.toThrow("ghq repository not found: tomoasleep/fairy")
+    })
+
+    test("owner/repo が未 clone なら ghq get してから解決する", async () => {
+      const calls: Array<{ command: string; args: string[] }> = []
+      let cloned = false
+      const runCommand = async (command: string, args: string[], _cwd: string) => {
+        calls.push({ command, args })
+        if (command === "ghq" && args[0] === "list") {
+          return { exitCode: 0, stdout: cloned ? "/repos/fairy\n" : "", stderr: "" }
+        }
+        if (command === "ghq" && args[0] === "get") {
+          cloned = true
+          return { exitCode: 0, stdout: "", stderr: "" }
+        }
+        if (command === "git" && args[0] === "rev-parse") {
+          return { exitCode: 0, stdout: "/repos/fairy\n", stderr: "" }
+        }
+        if (command === "gwq" && args[0] === "list") {
+          return {
+            exitCode: 0,
+            stdout:
+              '[{"path":"/repos/fairy.worktrees/feature/abc-123","branch":"herdr/feature_abc-123","is_main":false}]',
+            stderr: "",
+          }
+        }
+        throw new Error(`unexpected command: ${command} ${args.join(" ")}`)
+      }
+
+      const result = await ensureWorkspace(
+        makeGhqIssue(),
+        makeWorkspaceConfig({ provider: "gwq" }),
+        { runCommand },
+      )
+
+      expect(result.path).toBe("/repos/fairy.worktrees/feature/abc-123")
+      expect(calls.filter((call) => call.command === "ghq")).toEqual([
+        { command: "ghq", args: ["list", "-p", "-e", "tomoasleep/fairy"] },
+        { command: "ghq", args: ["get", "tomoasleep/fairy"] },
+        { command: "ghq", args: ["list", "-p", "-e", "tomoasleep/fairy"] },
+      ])
+    })
+
+    test("ghq get が失敗したら stderr を含めて失敗する", async () => {
+      const runCommand = async (command: string, args: string[], _cwd: string) => {
+        if (command === "ghq" && args[0] === "list") {
+          return { exitCode: 0, stdout: "", stderr: "" }
+        }
+        if (command === "ghq" && args[0] === "get") {
+          return { exitCode: 1, stdout: "", stderr: "repository not found" }
+        }
+        throw new Error(`unexpected command: ${command} ${args.join(" ")}`)
+      }
+
+      await expect(
+        ensureWorkspace(makeGhqIssue(), makeWorkspaceConfig({ provider: "git-wt" }), {
+          runCommand,
+        }),
+      ).rejects.toThrow("ghq get failed: tomoasleep/fairy: repository not found")
     })
   })
 

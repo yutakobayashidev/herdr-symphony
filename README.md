@@ -499,7 +499,7 @@ work:
 
 #### git-wt（このforkの個人環境向け設定）
 
-`git-wt` provider は、Issue の `owner/repo` を `ghq list -p -e` で検索し、見つかったリポジトリで `git wt --nocd -- <branch>` を実行します。自動cloneは行いません。事前に `ghq get` してください。絶対パスの repository も指定できます。
+`git-wt` provider は、Issue の `owner/repo` を `ghq list -p -e` で検索し、見つかったリポジトリで `git wt --nocd -- <branch>` を実行します。見つからなければ `ghq get <owner/repo>` で clone してから続けます。clone に失敗した試行は failed として扱い、retry の対象になります。絶対パスの repository も指定できます。
 
 ```yaml
 work:

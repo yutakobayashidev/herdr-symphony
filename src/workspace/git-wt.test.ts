@@ -152,12 +152,16 @@ test("create_if_missing=false does not create a worktree", async () => {
   ).rejects.toThrow("workspace not found")
   expect(f.calls.some((c) => c.includes("--nocd"))).toBe(false)
 })
-test("missing ghq repository fails without cloning", async () => {
+test("missing ghq repository is cloned once and fails if it still cannot be found", async () => {
   const f = fixture({ missing: true })
   await expect(ensureWorkspace(issue, config().work.workspace, f)).rejects.toThrow(
     "ghq repository not found",
   )
-  expect(f.calls).toHaveLength(1)
+  expect(f.calls).toEqual([
+    ["ghq", "list", "-p", "-e", "owner/repo"],
+    ["ghq", "get", "owner/repo"],
+    ["ghq", "list", "-p", "-e", "owner/repo"],
+  ])
 })
 test("absolute repository paths do not require ghq", async () => {
   const f = fixture()
