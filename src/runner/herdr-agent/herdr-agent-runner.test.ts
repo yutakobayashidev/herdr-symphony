@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, test } from "bun:test"
-import { mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { AgmsgClient } from "../../agmsg/agmsg-client"
@@ -10,6 +10,32 @@ import { writeReport } from "../../report/write-report"
 import type { RunnerHandle, RunnerOptions, RunnerResult } from "../types"
 import { buildAgentName, HerdrAgentRunner } from "./herdr-agent-runner"
 import type { ReportContext, ReportResolver } from "./report"
+
+const originalClaudeConfigDir = process.env.CLAUDE_CONFIG_DIR
+let claudeConfigDir = ""
+
+beforeAll(() => {
+  claudeConfigDir = mkdtempSync(join(tmpdir(), "hs-runner-claude-config-"))
+  process.env.CLAUDE_CONFIG_DIR = claudeConfigDir
+})
+
+afterAll(() => {
+  if (originalClaudeConfigDir === undefined) {
+    delete process.env.CLAUDE_CONFIG_DIR
+  } else {
+    process.env.CLAUDE_CONFIG_DIR = originalClaudeConfigDir
+  }
+  rmSync(claudeConfigDir, { recursive: true, force: true })
+})
+
+function trustedClaudeProjects(configDir: string): Record<string, unknown> {
+  try {
+    const config = JSON.parse(readFileSync(join(configDir, ".claude.json"), "utf8"))
+    return config.projects ?? {}
+  } catch {
+    return {}
+  }
+}
 
 async function runUntilDone(
   runner: HerdrAgentRunner,
@@ -2648,6 +2674,53 @@ describe("HerdrAgentRunner", () => {
       expect(result.status).toBe("succeeded")
       expect(result.responseText).toBe("完了")
     })
+  })
+})
+
+describe("Claude のフォルダの trust", () => {
+  test("claude を起動する前に agent の env の CLAUDE_CONFIG_DIR で workspace を trust する", async () => {
+    const agentConfigDir = mkdtempSync(join(tmpdir(), "hs-runner-agent-claude-config-"))
+    try {
+      const client = makeMockHerdrClient({})
+      const runner = new HerdrAgentRunner(makeConfig(), {
+        herdrClient: client,
+        pollIntervalMs: 10,
+        reportResolver: nullReportResolver(),
+      })
+
+      await runner.startIssue(makeIssue(), {
+        content: "Fix the bug",
+        agentKind: "claude",
+        attempt: null,
+        workspacePath: "/repo/trust-wt",
+        env: { CLAUDE_CONFIG_DIR: agentConfigDir },
+      })
+
+      expect(trustedClaudeProjects(agentConfigDir)["/repo/trust-wt"]).toMatchObject({
+        hasTrustDialogAccepted: true,
+      })
+    } finally {
+      rmSync(agentConfigDir, { recursive: true, force: true })
+    }
+  })
+
+  test("opencode では Claude の設定に触れない", async () => {
+    const workspacePath = makeNonInteractiveWorkspace()
+    const client = makeMockHerdrClient({})
+    const runner = new HerdrAgentRunner(makeConfig(), {
+      herdrClient: client,
+      pollIntervalMs: 10,
+      reportResolver: nullReportResolver(),
+    })
+
+    await runner.startIssue(makeIssue(), {
+      content: "Fix the bug",
+      agentKind: "opencode",
+      attempt: null,
+      workspacePath,
+    })
+
+    expect(trustedClaudeProjects(claudeConfigDir)[workspacePath]).toBeUndefined()
   })
 })
 

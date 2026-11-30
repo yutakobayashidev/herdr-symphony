@@ -20,6 +20,7 @@ import type {
   RunnerPollResult,
   RunnerResult,
 } from "../types"
+import { claudeGlobalConfigPath, claudeProjectPath, trustClaudeWorkspace } from "./claude-trust"
 import { createOpencodeVersionProbe, type OpencodeVersionProbe } from "./opencode-version"
 import type { ReportResolver } from "./report"
 import { createReportResolver } from "./report"
@@ -246,6 +247,13 @@ export class HerdrAgentRunner implements Runner {
     }
     if (options.env) {
       Object.assign(agentEnv, options.env)
+    }
+
+    if (options.agentKind === "claude") {
+      trustClaudeWorkspace(
+        claudeProjectPath(options.workspacePath),
+        claudeGlobalConfigPath({ ...process.env, ...options.env }),
+      )
     }
 
     const agent = await this.client.startAgent(agentName, {
