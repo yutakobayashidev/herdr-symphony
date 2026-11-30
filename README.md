@@ -514,6 +514,8 @@ work:
 
 作成先は標準出力の末尾から推測せず、`git wt --json` から取得します。既存worktreeはブランチで検索して再利用し、作成フックを再実行しません。`reuse_existing: false` で既存worktreeがある場合や、作成フックが失敗した場合はエラーになります。フック失敗後にもworktreeが残る場合があるため、再試行前にその状態を確認してください。
 
+新しいブランチは、`git fetch origin` のあとに `origin/HEAD` が指す default branch（例: `origin/main`）から作ります。repository root で checkout しているブランチには左右されません。ローカルに同名のブランチがあればそれを使い、リモートにだけある場合は git-wt の既定の動作に任せます。fetch に失敗した場合は worktree を作らずにエラーにし、通常の再試行に回します。`origin` リモートが無い、または `origin/HEAD` が設定されていない場合は repository root の HEAD から作ります。
+
 必要なコマンドは `git`、`git-wt`、`ghq` です。`gwq` provider の `command` を git-wt に置き換える設定ではありません。
 
 #### gwq (デフォルト)
@@ -686,8 +688,11 @@ Claude は task を受け取ると `herdr-symphony.ack` (`ackOf=task`) を返す
 
 Codex uses the existing Herdr runner and an interactive terminal. Configure
 `work.runner: herdr_core`, `work.herdr_agent.agent: codex`, and optionally
-`work.herdr_agent.codex.model`, `thinking_effort`, and `env`. The runner launches
-`codex --no-daemon`; Codex retains its configured approval and sandbox policies.
+`work.herdr_agent.codex.model`, `thinking_effort`, `yolo`, and `env`. The runner launches
+`codex --no-daemon`. Set `work.herdr_agent.codex.yolo: true` to add
+`--dangerously-bypass-approvals-and-sandbox`,
+bypassing approval prompts and sandboxing for that worker. When omitted or false,
+Codex retains its configured approval and sandbox policies.
 No Codex App Server client is embedded in Symphony.
 
 The prompt requires the existing `herdr-symphony report` command to report
