@@ -104,6 +104,19 @@ bun test             # 全テスト
 bun run typecheck    # tsc --noEmit
 bun run check        # biome check . (lint + format)
 bun run test:e2e     # E2E テスト（herdr binary がない場合は skip）
+bun run graphql:check # GitHub GraphQL のクエリをスキーマで検証
+```
+
+### GitHub GraphQL スキーマ
+
+GitHub Project tracker のクエリは [gql.tada](https://gql-tada.0no.co/) で書き、結果と変数の型をクエリ文字列から推論します。スキーマは `src/tracker/github/schema.docs.graphql` に同梱しています（[公式の公開スキーマ](https://docs.github.com/public/fpt/schema.docs.graphql)をダウンロードしたもの）。通信は今までどおり `gh api graphql` で行います。
+
+スキーマを更新するときは、ダウンロードしてから型を生成し直します。
+
+```bash
+curl -sL -o src/tracker/github/schema.docs.graphql https://docs.github.com/public/fpt/schema.docs.graphql
+bun run graphql:generate   # src/tracker/github/graphql-env.d.ts を再生成
+bun run graphql:check
 ```
 
 ## 動作フロー

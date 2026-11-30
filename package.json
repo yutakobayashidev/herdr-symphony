@@ -19,9 +19,12 @@
     "check:fix": "biome check --write .",
     "link:dev": "mkdir -p ~/.local/bin && ln -sf \"$PWD/bin/herdr-symphony\" ~/.local/bin/herdr-symphony",
     "test:e2e": "bun test src/e2e",
+    "graphql:generate": "gql-tada generate-output",
+    "graphql:check": "gql-tada check",
     "test:e2e:build": "docker build -t herdr-e2e:latest -f docker/e2e/Dockerfile ."
   },
   "devDependencies": {
+    "@0no-co/graphqlsp": "1.17.4",
     "@biomejs/biome": "^2.4.7",
     "@copilotkit/aimock": "^1.27.1",
     "@types/bun": "latest",
@@ -32,6 +35,8 @@
   "dependencies": {
     "@ai-sdk/openai-compatible": "^3.0.5",
     "cron-parser": "^5.6.0",
+    "gql.tada": "1.11.3",
+    "graphql": "17.0.2",
     "gray-matter": "^4.0.3",
     "liquidjs": "^10.24.0",
     "rehype-raw": "^7.0.0",

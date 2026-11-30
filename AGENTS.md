@@ -19,6 +19,9 @@ bun run lint            # biome lint .
 bun run check           # biome check . (lint + format)
 bun run check:fix       # Auto-fix all
 
+bun run graphql:generate # Regenerate src/tracker/github/graphql-env.d.ts from the vendored schema
+bun run graphql:check    # Validate GitHub GraphQL documents against the schema
+
 bun run link:dev        # Symlink CLI to ~/.local/bin/herdr-symphony
 ```
 
@@ -44,6 +47,7 @@ Per poll tick, `SymphonyService.refresh()`:
 - `src/orchestrator/` — `OrchestratorState` (running/retry/stopped tracking), `GlobalClaimRegistry` (prevents double-dispatch across multiple workflow files), `scheduling.ts` (retry backoff)
 - `src/config/schema.ts` — Zod schema resolving WORKFLOW.md frontmatter into `ServiceConfig`
 - `src/tracker/` — `github_project` (via `gh`), `file`, `schedule` (cron) tracker implementations behind `IssueTrackerClient`
+- `src/tracker/github/` — GitHub GraphQL documents written with gql.tada against the vendored `schema.docs.graphql`. Add or change queries in `graphql.ts` and call them through `request()`; do not hand-write response types. `graphql-env.d.ts` is generated (`bun run graphql:generate`) and excluded from Biome
 - `src/runner/herdr-agent/` — `HerdrAgentRunner` shells out to `herdr agent start` → `opencode run`, polls `herdr agent get` until done/blocked
 - `src/herdr/herdr-client.ts` — wraps all `herdr` CLI subcommands; injectable via `CommandRunner` for tests
 - `src/workspace/workspace-manager.ts` — `gwq` or `git` worktree providers

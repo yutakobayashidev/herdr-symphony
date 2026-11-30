@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import type { TrackerConfig } from "../domain/types"
+import type { GraphqlVariables } from "./github/graphql"
 import {
   buildGhArgs,
   buildStatusFilter,
@@ -14,21 +15,15 @@ function makeConfig(owner = "tomoasleep", number = 4): TrackerConfig {
 
 type GraphqlRunnerCall = {
   query: string
-  variables: Record<string, string | number | string[]>
+  variables: GraphqlVariables
 }
 
 function recordRunner(handler: (call: GraphqlRunnerCall) => GraphqlPayload): {
   calls: GraphqlRunnerCall[]
-  run: (
-    query: string,
-    variables: Record<string, string | number | string[]>,
-  ) => Promise<GraphqlPayload>
+  run: (query: string, variables: GraphqlVariables) => Promise<GraphqlPayload>
 } {
   const calls: GraphqlRunnerCall[] = []
-  const run = async (
-    query: string,
-    variables: Record<string, string | number | string[]>,
-  ): Promise<GraphqlPayload> => {
+  const run = async (query: string, variables: GraphqlVariables): Promise<GraphqlPayload> => {
     calls.push({ query, variables })
     return handler({ query, variables })
   }
@@ -58,7 +53,7 @@ test("DraftIssue は project item URL を生成する", () => {
   const normalized = normalizeProjectItem(
     {
       id: "PVTI_x",
-      databaseId: 162101853,
+      fullDatabaseId: "162101853",
       content: {
         __typename: "DraftIssue",
         id: "DI_x",
@@ -82,7 +77,7 @@ test("Issue は labels と blockedBy を取り込む", () => {
   const normalized = normalizeProjectItem(
     {
       id: "PVTI_y",
-      databaseId: 200,
+      fullDatabaseId: "200",
       content: {
         __typename: "Issue",
         id: "I_123",
@@ -147,12 +142,12 @@ test("DraftIssue でも追加 field を issue.fields から参照できる", () 
   const normalized = normalizeProjectItem(
     {
       id: "PVTI_z",
-      databaseId: 201,
+      fullDatabaseId: "201",
       content: {
         __typename: "DraftIssue",
         id: "DI_z",
         title: "Task",
-        body: null,
+        body: "",
       },
       fieldValues: {
         nodes: [
@@ -205,13 +200,13 @@ test("fetchCandidateIssues は state でフィルタせず全件返す", async (
                 nodes: [
                   {
                     id: "PVTI_a",
-                    databaseId: 1,
+                    fullDatabaseId: "1",
                     content: { __typename: "DraftIssue", title: "A", body: null },
                     fieldValues: { nodes: [{ field: { name: "Status" }, name: "Backlog" }] },
                   },
                   {
                     id: "PVTI_b",
-                    databaseId: 2,
+                    fullDatabaseId: "2",
                     content: { __typename: "DraftIssue", title: "B", body: null },
                     fieldValues: { nodes: [{ field: { name: "Status" }, name: "Done" }] },
                   },
@@ -299,7 +294,7 @@ test("organization owner でも project items を取得できる", async () => {
               nodes: [
                 {
                   id: "PVTI_org",
-                  databaseId: 9,
+                  fullDatabaseId: "9",
                   content: { __typename: "DraftIssue", title: "Org Task", body: null },
                   fieldValues: { nodes: [{ field: { name: "Status" }, name: "Backlog" }] },
                 },
@@ -316,7 +311,7 @@ test("organization owner でも project items を取得できる", async () => {
 })
 
 test("moveIssueToState は Status option を解決して project item を更新する", async () => {
-  const calls: Array<{ query: string; variables: Record<string, string | number | string[]> }> = []
+  const calls: Array<{ query: string; variables: GraphqlVariables }> = []
   const client = new GitHubProjectClient(
     {
       kind: "github_project",
@@ -338,7 +333,7 @@ test("moveIssueToState は Status option を解決して project item を更新�
         }
       }
 
-      if (query.includes("fields(first:50)")) {
+      if (query.includes("fields(first: 50)")) {
         return {
           data: {
             repositoryOwner: {
@@ -383,7 +378,7 @@ test("moveIssueToState は Status option を解決して project item を更新�
 
   expect(calls).toHaveLength(3)
   expect(calls[1]).toEqual({
-    query: expect.stringContaining("fields(first:50)"),
+    query: expect.stringContaining("fields(first: 50)"),
     variables: {
       owner: "tomoasleep",
       number: 4,
@@ -448,7 +443,7 @@ test("moveIssueToState は Status option が見つからないと失敗する", 
 })
 
 test("updateItemDescription は Issue を更新する", async () => {
-  const calls: Array<{ query: string; variables: Record<string, string | number | string[]> }> = []
+  const calls: Array<{ query: string; variables: GraphqlVariables }> = []
   const client = new GitHubProjectClient(
     {
       kind: "github_project",
@@ -517,7 +512,7 @@ test("updateItemDescription は Issue を更新する", async () => {
 })
 
 test("updateItemDescription は DraftIssue を更新する", async () => {
-  const calls: Array<{ query: string; variables: Record<string, string | number | string[]> }> = []
+  const calls: Array<{ query: string; variables: GraphqlVariables }> = []
   const client = new GitHubProjectClient(
     {
       kind: "github_project",
@@ -586,7 +581,7 @@ test("updateItemDescription は DraftIssue を更新する", async () => {
 })
 
 test("fetchIssueDescription は Issue の最新 body を取得する", async () => {
-  const calls: Array<{ query: string; variables: Record<string, string | number | string[]> }> = []
+  const calls: Array<{ query: string; variables: GraphqlVariables }> = []
   const client = new GitHubProjectClient(
     {
       kind: "github_project",
@@ -636,7 +631,7 @@ test("fetchIssueDescription は Issue の最新 body を取得する", async () 
 })
 
 test("fetchIssueStatesByIds は nodes(ids:) クエリで指定 ID だけ取得する", async () => {
-  const calls: Array<{ query: string; variables: Record<string, string | number | string[]> }> = []
+  const calls: Array<{ query: string; variables: GraphqlVariables }> = []
   const client = new GitHubProjectClient(
     {
       kind: "github_project",
@@ -653,14 +648,14 @@ test("fetchIssueStatesByIds は nodes(ids:) クエリで指定 ID だけ取得�
             nodes: [
               {
                 id: "PVTI_a",
-                databaseId: 1,
+                fullDatabaseId: "1",
                 content: { __typename: "DraftIssue", id: "DI_a", title: "A", body: null },
                 fieldValues: { nodes: [{ field: { name: "Status" }, name: "In progress" }] },
                 project: { url: "https://github.com/users/tomoasleep/projects/4" },
               },
               {
                 id: "PVTI_b",
-                databaseId: 2,
+                fullDatabaseId: "2",
                 content: { __typename: "DraftIssue", id: "DI_b", title: "B", body: null },
                 fieldValues: { nodes: [{ field: { name: "Status" }, name: "Done" }] },
                 project: { url: "https://github.com/users/tomoasleep/projects/4" },
@@ -703,7 +698,7 @@ test("fetchIssueStatesByIds は nodes 戻り値の null をスキップする", 
               null,
               {
                 id: "PVTI_b",
-                databaseId: 2,
+                fullDatabaseId: "2",
                 content: { __typename: "DraftIssue", id: "DI_b", title: "B", body: null },
                 fieldValues: { nodes: [{ field: { name: "Status" }, name: "Done" }] },
                 project: { url: "https://github.com/users/tomoasleep/projects/4" },
@@ -757,7 +752,7 @@ test("fetchIssueDescription は DraftIssue の最新 body を nodes クエリ経
             nodes: [
               {
                 id: "PVTI_123",
-                databaseId: 77,
+                fullDatabaseId: "77",
                 content: {
                   __typename: "DraftIssue",
                   id: "DI_123",
@@ -847,7 +842,7 @@ test("fetchCandidateIssues は active_states ごとに Status filter クエリ�
         return itemsResponse([
           {
             id: "PVTI_ready",
-            databaseId: 1,
+            fullDatabaseId: "1",
             content: { __typename: "DraftIssue", title: "R", body: null },
             fieldValues: { nodes: [{ field: { name: "Status" }, name: "Ready" }] },
           },
@@ -857,7 +852,7 @@ test("fetchCandidateIssues は active_states ごとに Status filter クエリ�
         return itemsResponse([
           {
             id: "PVTI_progress",
-            databaseId: 2,
+            fullDatabaseId: "2",
             content: { __typename: "DraftIssue", title: "P", body: null },
             fieldValues: { nodes: [{ field: { name: "Status" }, name: "In progress" }] },
           },
@@ -883,7 +878,7 @@ test("fetchCandidateIssues は同じ ID が複数 state に現れたら重複排
     return itemsResponse([
       {
         id: "PVTI_dup",
-        databaseId: 9,
+        fullDatabaseId: "9",
         content: { __typename: "DraftIssue", title: "D", body: null },
         fieldValues: { nodes: [{ field: { name: "Status" }, name: String(variables.filter) }] },
       },
@@ -901,7 +896,7 @@ test("fetchCandidateIssues は activeStates 未指定で全件取得にフォー
     return itemsResponse([
       {
         id: "PVTI_a",
-        databaseId: 1,
+        fullDatabaseId: "1",
         content: { __typename: "DraftIssue", title: "A", body: null },
         fieldValues: { nodes: [{ field: { name: "Status" }, name: "Backlog" }] },
       },
@@ -923,7 +918,7 @@ test("fetchCandidateIssues は items に query filter を含むクエリを発�
   await client.fetchCandidateIssues(["Ready"])
 
   const itemsCall = calls.find((c) => c.query.includes("items("))
-  expect(itemsCall?.query).toContain("query:$filter")
+  expect(itemsCall?.query).toContain("query: $filter")
 })
 
 test("fetchCandidateIssues は rateLimit をログ出力する", async () => {
@@ -995,17 +990,17 @@ test("buildGhArgs は空文字列のスカラー変数をスキップする", ()
   ])
 })
 
-function issueNodeWithPullRequests(states: string[]) {
+function issueNodeWithPullRequests(states: Array<"OPEN" | "CLOSED" | "MERGED">) {
   return {
     id: "PVTI_pr",
-    databaseId: 300,
+    fullDatabaseId: "300",
     content: {
       __typename: "Issue" as const,
       id: "I_41",
       number: 41,
       title: "Rework",
       body: "",
-      state: "OPEN",
+      state: "OPEN" as const,
       url: "https://github.com/tomoasleep/fairy/issues/41",
       createdAt: "2026-01-01T00:00:00Z",
       updatedAt: "2026-01-02T00:00:00Z",
@@ -1043,7 +1038,5 @@ test("項目の取得クエリはすべて Issue を閉じる PR の state を�
   await client.fetchCandidateIssues()
 
   const query = runner.calls.at(-1)?.query ?? ""
-  expect(
-    query.match(/closedByPullRequestsReferences\(first:\d+\)\{nodes\{state\}\}/g),
-  ).toHaveLength(2)
+  expect(query).toMatch(/closedByPullRequestsReferences\(first: \d+\) \{\s+nodes \{\s+state\s+\}/)
 })

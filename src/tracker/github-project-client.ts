@@ -1,119 +1,27 @@
 import { spawn } from "node:child_process"
+import type { ResultOf } from "gql.tada"
 import type { Issue, TrackerConfig } from "../domain/types"
 import { isActiveState } from "../orchestrator/scheduling"
 import { normalizeState } from "../utils/normalize"
 import { withRetry } from "../utils/retry"
+import {
+  type GraphqlPayload,
+  type GraphqlRunner,
+  type GraphqlVariables,
+  issueBodyQuery,
+  itemsByIdsQuery,
+  type ProjectItemNode,
+  projectFieldsQuery,
+  projectItemsQuery,
+  request,
+  updateDraftIssueBodyMutation,
+  updateIssueBodyMutation,
+  updateItemStateMutation,
+  viewerQuery,
+} from "./github/graphql"
 import type { IssueTrackerClient } from "./types"
 
-export type GraphqlPayload = {
-  data?: {
-    rateLimit?: { cost?: number; remaining?: number; resetAt?: string } | null
-    repositoryOwner?: { projectV2?: unknown } | null
-    viewer?: { login?: string | null } | null
-    nodes?: Array<unknown | null> | null
-  } | null
-  errors?: unknown[]
-}
-
-type ProjectItemsPayload = {
-  data?: {
-    repositoryOwner?: {
-      projectV2?: ProjectPage | null
-    } | null
-  } | null
-}
-
-type ProjectFieldsPayload = {
-  data?: {
-    repositoryOwner?: {
-      projectV2?: ProjectFieldPage | null
-    } | null
-  } | null
-}
-
-type ViewerPayload = {
-  data?: {
-    viewer?: {
-      login?: string | null
-    } | null
-  } | null
-}
-
-type GraphqlRunner = (
-  query: string,
-  variables: Record<string, string | number | string[]>,
-) => Promise<GraphqlPayload>
-
-type ProjectItemNode = {
-  id: string
-  databaseId: number | null
-  content:
-    | {
-        __typename: "DraftIssue"
-        id: string
-        title: string
-        body: string | null
-      }
-    | {
-        __typename: "Issue"
-        id: string
-        number: number
-        title: string
-        body: string
-        state: string
-        url: string
-        createdAt: string
-        updatedAt: string
-        repository: { nameWithOwner: string }
-        labels: { nodes: Array<{ name: string }> }
-        blockedBy: {
-          nodes: Array<{
-            id: string
-            number: number
-            title: string
-            state: string
-            repository: { nameWithOwner: string }
-          }>
-        }
-        closedByPullRequestsReferences: { nodes: Array<{ state: string }> }
-      }
-    | null
-  fieldValues: {
-    nodes: Array<{
-      name?: string
-      text?: string
-      date?: string
-      field?: { name?: string }
-    }>
-  }
-  project?: { url: string }
-}
-
-type ProjectPage = {
-  url: string
-  items: {
-    pageInfo: {
-      hasNextPage: boolean
-      endCursor: string | null
-    }
-    nodes: ProjectItemNode[]
-  }
-}
-
-type ProjectFieldPage = {
-  id: string
-  fields: {
-    nodes: Array<{
-      __typename: string
-      id?: string
-      name?: string
-      options?: Array<{
-        id: string
-        name: string
-      }>
-    }>
-  }
-}
+export type { GraphqlPayload } from "./github/graphql"
 
 export type ProjectField = {
   id: string
@@ -122,240 +30,7 @@ export type ProjectField = {
   options?: Array<{ id: string; name: string }>
 }
 
-const PROJECT_ITEMS_QUERY = `query($owner:String!,$number:Int!,$after:String,$filter:String!){
-  rateLimit { cost remaining resetAt }
-  repositoryOwner(login:$owner){
-    __typename
-    login
-    ... on User {
-      projectV2(number:$number){
-        url
-        items(first:20,after:$after,query:$filter){
-          pageInfo{hasNextPage endCursor}
-          nodes{
-            id
-            databaseId
-            content{
-              __typename
-              ... on DraftIssue{
-                id
-                title
-                body
-              }
-              ... on Issue{
-                id
-                number
-                title
-                body
-                state
-                url
-                createdAt
-                updatedAt
-                repository{nameWithOwner}
-                labels(first:50){nodes{name}}
-                blockedBy(first:50){nodes{id number title state repository{nameWithOwner}}}
-                closedByPullRequestsReferences(first:10){nodes{state}}
-              }
-            }
-            fieldValues(first:20){
-              nodes{
-                ... on ProjectV2ItemFieldSingleSelectValue{
-                  name
-                  field{... on ProjectV2SingleSelectField{name}}
-                }
-                ... on ProjectV2ItemFieldTextValue{
-                  text
-                  field{... on ProjectV2FieldCommon{name}}
-                }
-                ... on ProjectV2ItemFieldDateValue{
-                  date
-                  field{... on ProjectV2FieldCommon{name}}
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-    ... on Organization {
-      projectV2(number:$number){
-        url
-        items(first:20,after:$after,query:$filter){
-          pageInfo{hasNextPage endCursor}
-          nodes{
-            id
-            databaseId
-            content{
-              __typename
-              ... on DraftIssue{
-                id
-                title
-                body
-              }
-              ... on Issue{
-                id
-                number
-                title
-                body
-                state
-                url
-                createdAt
-                updatedAt
-                repository{nameWithOwner}
-                labels(first:50){nodes{name}}
-                blockedBy(first:50){nodes{id number title state repository{nameWithOwner}}}
-                closedByPullRequestsReferences(first:10){nodes{state}}
-              }
-            }
-            fieldValues(first:20){
-              nodes{
-                ... on ProjectV2ItemFieldSingleSelectValue{
-                  name
-                  field{... on ProjectV2SingleSelectField{name}}
-                }
-                ... on ProjectV2ItemFieldTextValue{
-                  text
-                  field{... on ProjectV2FieldCommon{name}}
-                }
-                ... on ProjectV2ItemFieldDateValue{
-                  date
-                  field{... on ProjectV2FieldCommon{name}}
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-}`
-
-const VIEWER_QUERY = `query { viewer { login } }`
-
-const PROJECT_FIELDS_QUERY = `query($owner:String!,$number:Int!){
-  repositoryOwner(login:$owner){
-    __typename
-    ... on User {
-      projectV2(number:$number){
-        id
-        fields(first:50){
-          nodes{
-            __typename
-            ... on ProjectV2FieldCommon{
-              id
-              name
-            }
-            ... on ProjectV2SingleSelectField{
-              options{
-                id
-                name
-              }
-            }
-          }
-        }
-      }
-    }
-    ... on Organization {
-      projectV2(number:$number){
-        id
-        fields(first:50){
-          nodes{
-            __typename
-            ... on ProjectV2FieldCommon{
-              id
-              name
-            }
-            ... on ProjectV2SingleSelectField{
-              options{
-                id
-                name
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-}`
-
-const UPDATE_ITEM_STATE_MUTATION = `mutation($projectId:ID!,$itemId:ID!,$fieldId:ID!,$optionId:String!){
-  updateProjectV2ItemFieldValue(input:{
-    projectId:$projectId
-    itemId:$itemId
-    fieldId:$fieldId
-    value:{singleSelectOptionId:$optionId}
-  }){
-    projectV2Item{id}
-  }
-}`
-
-const UPDATE_ISSUE_MUTATION = `mutation($issueId:ID!,$body:String){
-  updateIssue(input:{id:$issueId,body:$body}){
-    issue{id}
-  }
-}`
-
-const UPDATE_DRAFT_ISSUE_MUTATION = `mutation($draftIssueId:ID!,$body:String){
-  updateProjectV2DraftIssue(input:{draftIssueId:$draftIssueId,body:$body}){
-    draftIssue{id}
-  }
-}`
-
-const ISSUE_NODE_QUERY = `query($id:ID!){
-  node(id:$id){
-    ... on Issue{body}
-  }
-}`
-
-const ITEMS_BY_IDS_QUERY = `query($ids:[ID!]!){
-  rateLimit { cost remaining resetAt }
-  nodes(ids:$ids){
-    __typename
-    ... on ProjectV2Item{
-      id
-      databaseId
-      content{
-        __typename
-        ... on DraftIssue{
-          id
-          title
-          body
-        }
-        ... on Issue{
-          id
-          number
-          title
-          body
-          state
-          url
-          createdAt
-          updatedAt
-          repository{nameWithOwner}
-          labels(first:50){nodes{name}}
-          blockedBy(first:50){nodes{id number title state repository{nameWithOwner}}}
-          closedByPullRequestsReferences(first:10){nodes{state}}
-        }
-      }
-      fieldValues(first:20){
-        nodes{
-          ... on ProjectV2ItemFieldSingleSelectValue{
-            name
-            field{... on ProjectV2SingleSelectField{name}}
-          }
-          ... on ProjectV2ItemFieldTextValue{
-            text
-            field{... on ProjectV2FieldCommon{name}}
-          }
-          ... on ProjectV2ItemFieldDateValue{
-            date
-            field{... on ProjectV2FieldCommon{name}}
-          }
-        }
-      }
-      project{url}
-    }
-  }
-}`
+type RateLimit = { cost: number; remaining: number; resetAt: string } | null
 
 export class GitHubProjectClient implements IssueTrackerClient {
   private resolvedOwner: string | null = null
@@ -374,24 +49,16 @@ export class GitHubProjectClient implements IssueTrackerClient {
     this.debugLog("tracker fetchProjectFields start")
     const owner = await this.resolveOwner()
 
-    const payload = await this.runQuery(PROJECT_FIELDS_QUERY, {
-      owner,
-      number: this.config.github_project?.number ?? 0,
-    })
-
-    const project = (payload as ProjectFieldsPayload).data?.repositoryOwner?.projectV2 ?? null
-    if (!project) {
-      throw new Error("github_project_not_found")
-    }
+    const project = await this.fetchProjectWithFields(owner)
 
     const fields: ProjectField[] = []
-    for (const node of project.fields.nodes) {
-      if (node.id && node.name) {
+    for (const node of project.fields.nodes ?? []) {
+      if (node && "id" in node) {
         fields.push({
           id: node.id,
           name: node.name,
           type: node.__typename,
-          options: node.options,
+          options: "options" in node ? node.options : undefined,
         })
       }
     }
@@ -442,18 +109,14 @@ export class GitHubProjectClient implements IssueTrackerClient {
     }
 
     this.debugLog(`tracker fetchIssueStatesByIds start ids=${ids.length}`)
-    const payload = await this.runQuery(ITEMS_BY_IDS_QUERY, { ids })
-    this.logRateLimit(payload)
-    const rawNodes =
-      (payload as { data?: { nodes?: Array<ProjectItemNode | null> | null } | null }).data?.nodes ??
-      []
+    const data = await request(this.runQuery, itemsByIdsQuery, { ids })
+    this.logRateLimit(data.rateLimit)
     const issues: Issue[] = []
-    for (const node of rawNodes) {
-      if (!node || typeof node !== "object" || !("id" in node)) {
+    for (const node of data.nodes) {
+      if (!node || !("id" in node)) {
         continue
       }
-      const projectUrl = node.project?.url ?? ""
-      issues.push(normalizeProjectItem(node, projectUrl))
+      issues.push(normalizeProjectItem(node, node.project.url))
     }
 
     this.debugLog(`tracker fetchIssueStatesByIds done count=${issues.length}`)
@@ -463,33 +126,24 @@ export class GitHubProjectClient implements IssueTrackerClient {
   async moveIssueToState(issueId: string, state: string): Promise<void> {
     this.debugLog(`tracker moveIssueToState issue=${issueId} state=${state}`)
     const owner = await this.resolveOwner()
-    const payload = await this.runQuery(PROJECT_FIELDS_QUERY, {
-      owner,
-      number: this.config.github_project?.number ?? 0,
-    })
+    const project = await this.fetchProjectWithFields(owner)
 
-    const project = (payload as ProjectFieldsPayload).data?.repositoryOwner?.projectV2 ?? null
-    if (!project) {
-      throw new Error("github_project_not_found")
-    }
-
-    const statusField = project.fields.nodes.find(
-      (field) =>
-        field.__typename === "ProjectV2SingleSelectField" && field.name === "Status" && field.id,
+    const statusField = project.fields.nodes?.find(
+      (field) => field?.__typename === "ProjectV2SingleSelectField" && field.name === "Status",
     )
-    if (!statusField?.id) {
+    if (!statusField || !("options" in statusField)) {
       throw new Error("github_project_status_field_not_found")
     }
 
     const normalizedTarget = normalizeState(state)
-    const option = statusField.options?.find(
+    const option = statusField.options.find(
       (item) => normalizeState(item.name) === normalizedTarget,
     )
     if (!option) {
       throw new Error(`github_project_status_option_not_found:${state}`)
     }
 
-    await this.runQuery(UPDATE_ITEM_STATE_MUTATION, {
+    await request(this.runQuery, updateItemStateMutation, {
       projectId: project.id,
       itemId: issueId,
       fieldId: statusField.id,
@@ -510,12 +164,12 @@ export class GitHubProjectClient implements IssueTrackerClient {
     this.debugLog(`tracker updateItemDescription start issue=${issue.id} isDraft=${isDraftIssue}`)
 
     if (isDraftIssue) {
-      await this.runQuery(UPDATE_DRAFT_ISSUE_MUTATION, {
+      await request(this.runQuery, updateDraftIssueBodyMutation, {
         draftIssueId: issue.issueNodeId,
         body: description,
       })
     } else {
-      await this.runQuery(UPDATE_ISSUE_MUTATION, {
+      await request(this.runQuery, updateIssueBodyMutation, {
         issueId: issue.issueNodeId,
         body: description,
       })
@@ -538,9 +192,8 @@ export class GitHubProjectClient implements IssueTrackerClient {
     }
 
     this.debugLog(`tracker fetchIssueDescription start issue=${issue.id}`)
-    const payload = await this.runQuery(ISSUE_NODE_QUERY, { id: issue.issueNodeId })
-    const body = (payload as { data?: { node?: { body?: string | null } | null } | null }).data
-      ?.node?.body
+    const data = await request(this.runQuery, issueBodyQuery, { id: issue.issueNodeId })
+    const body = data.node && "body" in data.node ? data.node.body : null
     this.debugLog(`tracker fetchIssueDescription done issue=${issue.id} hasBody=${body != null}`)
     return body ?? null
   }
@@ -551,30 +204,38 @@ export class GitHubProjectClient implements IssueTrackerClient {
 
   private async fetchItemsWithFilter(filter: string): Promise<Issue[]> {
     const issues: Issue[] = []
-    let after = ""
+    let after: string | null = null
     const owner = await this.resolveOwner()
 
     while (true) {
       this.debugLog(
         `tracker query operation=project_items filter=${filter || "none"} after=${after || "start"}`,
       )
-      const payload = await this.runQuery(PROJECT_ITEMS_QUERY, {
-        owner,
-        number: this.config.github_project?.number ?? 0,
-        after,
-        filter,
-      })
+      const data: ResultOf<typeof projectItemsQuery> = await request(
+        this.runQuery,
+        projectItemsQuery,
+        {
+          owner,
+          number: this.config.github_project?.number ?? 0,
+          after,
+          filter,
+        },
+      )
 
-      this.logRateLimit(payload)
+      this.logRateLimit(data.rateLimit)
 
-      const project = (payload as ProjectItemsPayload).data?.repositoryOwner?.projectV2 ?? null
+      const project =
+        data.repositoryOwner && "projectV2" in data.repositoryOwner
+          ? data.repositoryOwner.projectV2
+          : null
       if (!project) {
         throw new Error("github_project_not_found")
       }
 
-      issues.push(...project.items.nodes.map((node) => normalizeProjectItem(node, project.url)))
+      const nodes = compact(project.items.nodes)
+      issues.push(...nodes.map((node) => normalizeProjectItem(node, project.url)))
       this.debugLog(
-        `tracker items page count=${project.items.nodes.length} hasNextPage=${project.items.pageInfo.hasNextPage}`,
+        `tracker items page count=${nodes.length} hasNextPage=${project.items.pageInfo.hasNextPage}`,
       )
 
       if (!project.items.pageInfo.hasNextPage) {
@@ -594,11 +255,25 @@ export class GitHubProjectClient implements IssueTrackerClient {
     return issues
   }
 
-  private logRateLimit(payload: GraphqlPayload): void {
-    const rl = payload.data?.rateLimit
-    if (rl && rl.cost != null && rl.remaining != null && rl.resetAt != null) {
+  private async fetchProjectWithFields(owner: string) {
+    const data = await request(this.runQuery, projectFieldsQuery, {
+      owner,
+      number: this.config.github_project?.number ?? 0,
+    })
+    const project =
+      data.repositoryOwner && "projectV2" in data.repositoryOwner
+        ? data.repositoryOwner.projectV2
+        : null
+    if (!project) {
+      throw new Error("github_project_not_found")
+    }
+    return project
+  }
+
+  private logRateLimit(rateLimit: RateLimit): void {
+    if (rateLimit) {
       this.debugLog(
-        `tracker rateLimit cost=${rl.cost} remaining=${rl.remaining} resetAt=${rl.resetAt}`,
+        `tracker rateLimit cost=${rateLimit.cost} remaining=${rateLimit.remaining} resetAt=${rateLimit.resetAt}`,
       )
     }
   }
@@ -618,8 +293,8 @@ export class GitHubProjectClient implements IssueTrackerClient {
 
     this.debugLog("tracker resolveOwner @me")
     this.debugLog("tracker query operation=viewer")
-    const payload = await this.runQuery(VIEWER_QUERY, {})
-    const login = String((payload as ViewerPayload).data?.viewer?.login ?? "").trim()
+    const data = await request(this.runQuery, viewerQuery, {})
+    const login = data.viewer.login.trim()
     if (!login) {
       throw new Error("github_viewer_login_not_found")
     }
@@ -665,8 +340,8 @@ export function normalizeProjectItem(node: ProjectItemNode, projectUrl: string):
       repository: issue.repository.nameWithOwner,
       fields,
       url: issue.url,
-      labels: issue.labels.nodes.map((label) => label.name.toLowerCase()),
-      blockedBy: issue.blockedBy.nodes.map((dependency) => ({
+      labels: compact(issue.labels?.nodes).map((label) => label.name.toLowerCase()),
+      blockedBy: compact(issue.blockedBy.nodes).map((dependency) => ({
         id: dependency.id,
         identifier: `${dependency.repository.nameWithOwner}#${dependency.number}`,
         state: dependency.state,
@@ -674,7 +349,7 @@ export function normalizeProjectItem(node: ProjectItemNode, projectUrl: string):
       createdAt: issue.createdAt,
       updatedAt: issue.updatedAt,
       issueNodeId: issue.id,
-      hasOpenPullRequest: issue.closedByPullRequestsReferences.nodes.some(
+      hasOpenPullRequest: compact(issue.closedByPullRequestsReferences?.nodes).some(
         (pullRequest) => pullRequest.state === "OPEN",
       ),
     }
@@ -682,14 +357,14 @@ export function normalizeProjectItem(node: ProjectItemNode, projectUrl: string):
 
   const draftTitle = node.content?.__typename === "DraftIssue" ? node.content.title : node.id
   const draftBody = node.content?.__typename === "DraftIssue" ? node.content.body : null
-  const draftId = node.databaseId ?? 0
+  const draftId = node.fullDatabaseId ?? "0"
   const draftIssueNodeId = node.content?.__typename === "DraftIssue" ? node.content.id : null
 
   return {
     id: node.id,
     identifier: `draft:${draftId}`,
     title: draftTitle,
-    description: draftBody,
+    description: draftBody || null,
     priority,
     state: status,
     repository: null,
@@ -703,13 +378,22 @@ export function normalizeProjectItem(node: ProjectItemNode, projectUrl: string):
   }
 }
 
+function compact<T>(nodes: ReadonlyArray<T | null> | null | undefined): T[] {
+  return (nodes ?? []).filter((node): node is T => node != null)
+}
+
+type FieldValueNode = NonNullable<NonNullable<ProjectItemNode["fieldValues"]["nodes"]>[number]>
+
 function collectFields(
-  nodes: Array<{ name?: string; text?: string; date?: string; field?: { name?: string } }>,
+  nodes: ProjectItemNode["fieldValues"]["nodes"],
 ): Record<string, string | null> {
   const fields: Record<string, string | null> = {}
 
-  for (const node of nodes) {
-    const fieldName = node.field?.name?.trim()
+  for (const node of nodes ?? []) {
+    if (!node || !("field" in node)) {
+      continue
+    }
+    const fieldName = node.field && "name" in node.field ? node.field.name.trim() : undefined
     if (!fieldName) {
       continue
     }
@@ -723,8 +407,12 @@ function collectFields(
   return fields
 }
 
-function readFieldValue(node: { name?: string; text?: string; date?: string }): string | null {
-  const candidates = [node.text, node.name, node.date]
+function readFieldValue(node: FieldValueNode): string | null {
+  const candidates = [
+    "text" in node ? node.text : null,
+    "name" in node ? node.name : null,
+    "date" in node ? node.date : null,
+  ]
   for (const candidate of candidates) {
     if (typeof candidate === "string" && candidate.trim().length > 0) {
       return candidate.trim()
@@ -755,13 +443,10 @@ function normalizePriority(value: string | null): number | null {
   return null
 }
 
-export function buildGhArgs(
-  query: string,
-  variables: Record<string, string | number | string[]>,
-): string[] {
+export function buildGhArgs(query: string, variables: GraphqlVariables): string[] {
   const args = ["api", "graphql", "-f", `query=${query}`]
   for (const [key, value] of Object.entries(variables)) {
-    if (typeof value === "string" && value.length === 0) {
+    if (value == null || (typeof value === "string" && value.length === 0)) {
       continue
     }
     if (Array.isArray(value)) {
@@ -777,7 +462,7 @@ export function buildGhArgs(
 
 async function runGhGraphqlOnce(
   query: string,
-  variables: Record<string, string | number | string[]>,
+  variables: GraphqlVariables,
   writeLog?: (line: string) => void,
 ): Promise<GraphqlPayload> {
   const args = buildGhArgs(query, variables)
@@ -827,7 +512,7 @@ async function runGhGraphqlOnce(
 
 async function runGhGraphql(
   query: string,
-  variables: Record<string, string | number | string[]>,
+  variables: GraphqlVariables,
   writeLog?: (line: string) => void,
 ): Promise<GraphqlPayload> {
   return withRetry(() => runGhGraphqlOnce(query, variables, writeLog), {
