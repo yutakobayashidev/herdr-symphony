@@ -400,9 +400,30 @@ async function resolveRepositoryPathViaGhq(
     return path.resolve(normalized)
   }
 
-  const result = await runCommand("ghq", ["list", "-p", "-e", normalized], process.cwd())
+  const existing = await lookupGhqRepository(normalized, runCommand)
+  if (existing) {
+    return existing
+  }
+
+  const cloned = await runCommand("ghq", ["get", normalized], process.cwd())
+  if (cloned.exitCode !== 0) {
+    throw new Error(`ghq get failed: ${normalized}: ${cloned.stderr.trim()}`)
+  }
+
+  const resolved = await lookupGhqRepository(normalized, runCommand)
+  if (!resolved) {
+    throw new Error(`ghq repository not found: ${normalized}`)
+  }
+  return resolved
+}
+
+async function lookupGhqRepository(
+  repository: string,
+  runCommand: CommandRunner,
+): Promise<string | null> {
+  const result = await runCommand("ghq", ["list", "-p", "-e", repository], process.cwd())
   if (result.exitCode !== 0) {
-    throw new Error(result.stderr.trim() || `ghq repository lookup failed: ${normalized}`)
+    throw new Error(result.stderr.trim() || `ghq repository lookup failed: ${repository}`)
   }
 
   const resolved = result.stdout
@@ -410,11 +431,7 @@ async function resolveRepositoryPathViaGhq(
     .map((line) => line.trim())
     .find((line) => line.length > 0)
 
-  if (!resolved) {
-    throw new Error(`ghq repository not found: ${normalized}`)
-  }
-
-  return path.resolve(resolved)
+  return resolved ? path.resolve(resolved) : null
 }
 
 function looksLikeRepositorySlug(value: string): boolean {
