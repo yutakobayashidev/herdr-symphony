@@ -89,6 +89,30 @@ herdr-symphony validate --workflow /path/to/WORKFLOW.md
 herdr-symphony /path/to/WORKFLOW.md /path/to/WORKFLOW.exec.md
 ```
 
+### 次に起動するセッションのモデルを切り替える
+
+Symphony を起動した作業ディレクトリで実行します。
+
+```bash
+herdr-symphony model set --agent codex --model gpt-6.2-astra
+herdr-symphony model set --workflow ./verify.md --agent claude --model sonnet
+herdr-symphony model show
+herdr-symphony model show --workflow ./verify.md
+herdr-symphony model reset --workflow ./verify.md
+herdr-symphony model reset
+```
+
+選択は作業ディレクトリの `.workaholic/model-selection.json` に保存され、
+そのディレクトリから起動した全ワークフローの次回セッションに適用されます。
+`--workflow` には起動時に渡したファイルのパスを指定します。工程別の選択は
+`.workaholic/workflow-models/` に保存され、全体の選択より優先されます。
+稼働中のセッションは起動時の設定で続きます。Codex への切り替えは
+`work.runner: herdr_core` のワークフローで適用されます。
+
+Issue の `Model` フィールドが空欄でなければ、workflow に設定された
+エージェントでそのモデルを使います。空欄なら工程別の選択、全体の選択、
+workflow の設定の順に使います。推論 effort は選ばれたエージェントの workflow 設定から読みます。
+
 ### 開発
 
 ```bash

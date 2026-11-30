@@ -35,6 +35,51 @@ describe("runCli", () => {
     expect(output.join("")).toContain("Usage: herdr-symphony")
   })
 
+  test("model selection persists across CLI calls and can be reset", async () => {
+    const cwd = join(tmpdir(), `hs-cli-model-${crypto.randomUUID()}`)
+    tmpDirs.push(cwd)
+    await mkdir(cwd)
+    const output: string[] = []
+    const deps = {
+      cwd,
+      write: (chunk: string) => output.push(chunk),
+      stdout: (chunk: string) => output.push(chunk),
+    }
+    expect(await runCli(["model", "set", "--agent", "codex", "--model", "selected"], deps)).toBe(0)
+    output.length = 0
+    expect(await runCli(["model", "show"], deps)).toBe(0)
+    expect(output.join("")).toContain("codex selected")
+    expect(await runCli(["model", "reset"], deps)).toBe(0)
+    output.length = 0
+    expect(await runCli(["model", "show"], deps)).toBe(0)
+    expect(output.join("")).toContain("WORKFLOW.md")
+  })
+
+  test("scoped model selection shadows the global selection and resets independently", async () => {
+    const cwd = join(tmpdir(), `hs-cli-model-${crypto.randomUUID()}`)
+    tmpDirs.push(cwd)
+    await mkdir(cwd)
+    let output = ""
+    const deps = {
+      cwd,
+      stdout: (chunk: string) => {
+        output = chunk
+      },
+    }
+    const run = (...args: string[]) => runCli(["model", ...args], deps)
+    expect(
+      await run("set", "--workflow", "./verify.md", "--agent", "claude", "--model", "sonnet"),
+    ).toBe(0)
+    expect(await run("set", "--agent", "codex", "--model", "global")).toBe(0)
+    expect(output).toContain(join(cwd, "verify.md"))
+    expect(await run("show", "--workflow", join(cwd, "verify.md"))).toBe(0)
+    expect(output).toContain("claude sonnet")
+    expect(await run("show", "--workflow", "merge.md")).toBe(0)
+    expect(output).toContain("codex global")
+    expect(await run("reset", "--workflow", "verify.md")).toBe(0)
+    expect(output).toContain("codex global")
+  })
+
   test("validate で WORKFLOW.md を検証する", async () => {
     const tmpDir = join(tmpdir(), `hs-cli-${Date.now()}`)
     tmpDirs.push(tmpDir)

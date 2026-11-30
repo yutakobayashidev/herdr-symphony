@@ -1167,3 +1167,41 @@ test("Codex dispatch forwards its model, environment and completion report", asy
   service.shutdown()
   rmSync(tmpDir, { recursive: true, force: true })
 })
+
+test.each([
+  [{ Model: "sonnet" }, "claude", "sonnet"],
+  [{ Model: " " }, "codex", "codex-selected"],
+] as const)("runtime model selection respects Issue fields %j", async (fields, agentKind, model) => {
+  const tmpDir = join(tmpdir(), `hs-model-${crypto.randomUUID()}`)
+  await mkdir(tmpDir, { recursive: true })
+  const runner = makeCapturingRunner()
+  const base = makeConfig().work.herdrAgent
+  const service = new SymphonyService(
+    makeConfig({
+      runner: "herdr_core",
+      herdrAgent: {
+        ...base,
+        agent: "claude",
+        claude: { ...base.claude, model: '{{ issue.fields["Model"] | default: "sonnet" }}' },
+      },
+    }),
+    "Implement",
+    {
+      tracker: makeMockTrackerClient([makeIssue({ fields })]),
+      runner,
+      logger: makeTestLogger().logger,
+      ensureWorkspace: makeMockWorkspace(tmpDir),
+      readModelSelection: async () => ({ agent: "codex", model: "codex-selected" }),
+    },
+  )
+  try {
+    await service.refresh()
+    await service.waitForDispatches()
+    expect(runner.options?.agentKind).toBe(agentKind)
+    expect(runner.options?.model).toBe(model)
+    expect(runner.options?.reportPath !== undefined).toBe(agentKind === "codex")
+  } finally {
+    service.shutdown()
+    rmSync(tmpDir, { recursive: true, force: true })
+  }
+})

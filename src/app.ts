@@ -5,6 +5,7 @@ import type { Logger, LogLevel } from "./logging/types"
 import { GlobalClaimRegistry } from "./orchestrator/global-claim-registry"
 import { SymphonyService } from "./service"
 import { createStorage, DEFAULT_STORAGE_CONFIG } from "./storage/create-storage"
+import { modelSelectionPath, readModelSelection } from "./storage/model-selection"
 import type { Storage } from "./storage/types"
 import { formatError } from "./utils/error"
 import { loadWorkflow } from "./workflow/load-workflow"
@@ -68,17 +69,23 @@ export async function startHerdrSymphony(
     storage = null
   }
 
+  const cwd = process.cwd()
+  const selectionPath = modelSelectionPath(cwd)
   const createService =
     deps.createService ??
-    ((config, promptTemplate, runtimeOptions, input) =>
-      new SymphonyService(config, promptTemplate, {
+    ((config, promptTemplate, runtimeOptions, input) => {
+      const workflowSelectionPath = modelSelectionPath(cwd, input.workflowId)
+      return new SymphonyService(config, promptTemplate, {
         logLevel: runtimeOptions.logLevel ?? "info",
         workflowId: input.workflowId,
         workflowName: input.workflowName,
         storage: input.storage ?? undefined,
+        readModelSelection: async () =>
+          (await readModelSelection(workflowSelectionPath)) ?? readModelSelection(selectionPath),
         claimIssue: (issueId: string) => issueRegistry.claim(issueId, input.workflowId),
         releaseIssue: (issueId: string) => issueRegistry.release(issueId, input.workflowId),
-      }))
+      })
+    })
   const schedule =
     deps.schedule ??
     ((callback, intervalMs) => {

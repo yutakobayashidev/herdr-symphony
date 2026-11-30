@@ -7,6 +7,7 @@ import type { RestoredRunningEntry } from "./orchestrator/orchestrator"
 import { OrchestratorState } from "./orchestrator/orchestrator"
 import { createRunner } from "./runner/create-runner"
 import type { Runner, RunnerHandle, RunnerPollResult, RunnerResult } from "./runner/types"
+import type { ModelSelection } from "./storage/model-selection"
 import type { LogRecord, LogRepository, Storage } from "./storage/types"
 import { createTrackerClient } from "./tracker/create-tracker-client"
 import type { IssueTrackerClient } from "./tracker/types"
@@ -53,6 +54,7 @@ type ServiceDependencies = {
   workflowId?: string
   workflowName?: string
   storage?: Storage
+  readModelSelection?: () => Promise<ModelSelection | null>
   ensureWorkspace?: (
     issue: Issue,
     config: ServiceConfig["work"]["workspace"],
@@ -71,6 +73,7 @@ type ServiceDependencies = {
 
 export class SymphonyService {
   private readonly state: OrchestratorState
+  private readonly readModelSelection: ServiceDependencies["readModelSelection"]
   private tracker: IssueTrackerClient
   private runner: NonNullable<ServiceDependencies["runner"]>
   private readonly ensureWorkspaceFn: NonNullable<ServiceDependencies["ensureWorkspace"]>
@@ -97,6 +100,7 @@ export class SymphonyService {
   constructor(config: ServiceConfig, template: string, deps: ServiceDependencies = {}) {
     this.config = config
     this.template = template
+    this.readModelSelection = deps.readModelSelection
     this.state = new OrchestratorState(config, deps.storage, deps.workflowId)
     this.logLevel = deps.logLevel ?? "info"
     this.logger =
@@ -471,6 +475,20 @@ export class SymphonyService {
       }
 
       const content = await this.renderPromptFn(this.template, runtimeConfig.issue, null)
+      const issueModel = runtimeConfig.issue.fields.Model?.trim()
+      const selection = issueModel
+        ? null
+        : await this.readModelSelection?.().catch((error) => {
+            this.logger.warn(`could not read runtime model selection: ${formatError(error)}`)
+            return null
+          })
+      const compatible = selection?.agent !== "codex" || runtimeConfig.runner.kind === "herdr_core"
+      if (!compatible) {
+        this.logger.warn("runtime Codex selection requires herdr_core. Using workflow defaults.")
+      }
+      const override = compatible ? selection : null
+      const agentKind = override?.agent ?? runtimeConfig.runner.agent
+
       let agmsg:
         | {
             team: string
@@ -480,7 +498,7 @@ export class SymphonyService {
       let reportPath: string | undefined
       let finalContent = content
 
-      if (runtimeConfig.runner.agent === "claude") {
+      if (agentKind === "claude") {
         const messenger = runtimeConfig.runner.claude.messenger
         if (messenger === "report_file") {
           reportPath = join(workspace.path, ".herdr-symphony-report.json")
@@ -489,10 +507,7 @@ export class SymphonyService {
         } else {
           agmsg = { team: "herdr-symphony", orchestratorAgent: "herdr-symphony" }
         }
-      } else if (
-        runtimeConfig.runner.agent === "codex" ||
-        runtimeConfig.runner.opencode.interactive
-      ) {
+      } else if (agentKind === "codex" || runtimeConfig.runner.opencode.interactive) {
         reportPath = join(workspace.path, ".herdr-symphony-report.json")
         await rm(reportPath, { force: true })
         finalContent = `${content}${AGENT_REPORT_INSTRUCTION}`
@@ -500,30 +515,16 @@ export class SymphonyService {
 
       const runnerTimeoutMs = runtimeConfig.runner.turnTimeoutMs
       const runnerAgent = runtimeConfig.runner.opencode.agent
-      const runnerModel =
-        runtimeConfig.runner.agent === "codex"
-          ? runtimeConfig.runner.codex?.model
-          : runtimeConfig.runner.agent === "claude"
-            ? runtimeConfig.runner.claude.model
-            : runtimeConfig.runner.opencode.model
+      const agentConfig = runtimeConfig.runner[agentKind]
+      const runnerModel = issueModel || override?.model || agentConfig?.model
       const runnerPermissionMode =
-        runtimeConfig.runner.agent === "claude" ? runtimeConfig.runner.claude.permissionMode : null
-      const runnerThinkingEffort =
-        runtimeConfig.runner.agent === "codex"
-          ? runtimeConfig.runner.codex?.thinkingEffort
-          : runtimeConfig.runner.agent === "claude"
-            ? runtimeConfig.runner.claude.thinkingEffort
-            : runtimeConfig.runner.opencode.thinkingEffort
+        agentKind === "claude" ? runtimeConfig.runner.claude.permissionMode : null
+      const runnerThinkingEffort = agentConfig?.thinkingEffort
       const runnerOnBlocked = runtimeConfig.runner.onBlocked
-      const runnerEnv =
-        runtimeConfig.runner.agent === "codex"
-          ? (runtimeConfig.runner.codex?.env ?? {})
-          : runtimeConfig.runner.agent === "claude"
-            ? runtimeConfig.runner.claude.env
-            : runtimeConfig.runner.opencode.env
+      const runnerEnv = agentConfig?.env ?? {}
       this.logger.info(
-        `runner start kind=${runtimeConfig.runner.kind} workspace=${workspace.path}` +
-          (runnerAgent ? ` agent=${runnerAgent}` : "") +
+        `runner start kind=${runtimeConfig.runner.kind} agent=${agentKind} workspace=${workspace.path}` +
+          (runnerAgent ? ` opencode_agent=${runnerAgent}` : "") +
           (runnerModel ? ` model=${runnerModel}` : "") +
           (runnerThinkingEffort ? ` effort=${runnerThinkingEffort}` : ""),
       )
@@ -531,12 +532,12 @@ export class SymphonyService {
         content: finalContent,
         attempt: null,
         workspacePath: workspace.path,
-        agentKind: runtimeConfig.runner.agent,
+        agentKind,
         agent: runnerAgent,
         model: runnerModel,
         thinkingEffort: runnerThinkingEffort,
         permissionMode: runnerPermissionMode,
-        yolo: runtimeConfig.runner.agent === "codex" && runtimeConfig.runner.codex?.yolo === true,
+        yolo: agentKind === "codex" && runtimeConfig.runner.codex?.yolo === true,
         onBlocked: runnerOnBlocked,
         timeoutMs: runnerTimeoutMs,
         closePaneAfterDoneMs: runtimeConfig.runner.closePaneAfterDoneMs,

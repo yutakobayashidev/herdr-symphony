@@ -1,6 +1,7 @@
 import path from "node:path"
 import { type StartOptions, startHerdrSymphony } from "./app"
 import type { LogLevel } from "./logging/types"
+import { runModelCli } from "./model-cli"
 import { type ReportStatus, writeReport } from "./report/write-report"
 import { formatError } from "./utils/error"
 import { loadWorkflow } from "./workflow/load-workflow"
@@ -12,6 +13,7 @@ type CliDependencies = {
   env?: Record<string, string | undefined>
   start?: (workflowPaths: string[], options: StartOptions) => Promise<void>
   write?: (chunk: string) => void
+  stdout?: (chunk: string) => void
 }
 
 export async function runCli(argv: string[], deps: CliDependencies = {}): Promise<number> {
@@ -19,6 +21,15 @@ export async function runCli(argv: string[], deps: CliDependencies = {}): Promis
   const env = deps.env ?? process.env
   const start = deps.start ?? startHerdrSymphony
   const write = deps.write ?? ((chunk: string) => process.stderr.write(chunk))
+
+  if (argv[0] === "model") {
+    return runModelCli(
+      argv.slice(1),
+      cwd,
+      deps.stdout ?? ((chunk) => process.stdout.write(chunk)),
+      write,
+    )
+  }
 
   const parsed = parseArgs(argv)
   if (parsed.help) {
@@ -273,6 +284,7 @@ function usage(): string {
     "",
     "Commands:",
     "  validate               Validate workflow configuration",
+    "  model                  Set, show, or reset the default model for new sessions",
     "  report                 Write completion report to HERDR_SYMPHONY_REPORT_PATH",
     "  wrap                   Wrap a command, capturing exit code and stdout to a result file",
     "",
